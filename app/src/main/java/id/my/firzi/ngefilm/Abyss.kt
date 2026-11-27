@@ -5,7 +5,6 @@ import java.security.MessageDigest
 import javax.crypto.Cipher
 import javax.crypto.spec.IvParameterSpec
 import javax.crypto.spec.SecretKeySpec
-import android.util.Base64
 
 /**
  * Embed abyssplayer: `const datas = "base64"` berisi JSON, field `media`
@@ -13,12 +12,35 @@ import android.util.Base64
  */
 object Abyss {
 
+    private const val ALPHABET =
+        "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/"
+
+    /** Base64 decoder murni Kotlin (tanpa android.util) agar bisa diuji di JVM. */
+    fun decodeBase64(input: String): ByteArray {
+        val clean = input.filter { it in ALPHABET || it == '=' }
+        val out = ArrayList<Byte>(clean.length * 3 / 4 + 3)
+        var buffer = 0
+        var bits = 0
+        for (c in clean) {
+            if (c == '=') break
+            val v = ALPHABET.indexOf(c)
+            if (v < 0) continue
+            buffer = (buffer shl 6) or v
+            bits += 6
+            if (bits >= 8) {
+                bits -= 8
+                out.add(((buffer shr bits) and 0xFF).toByte())
+            }
+        }
+        return out.toByteArray()
+    }
+
     private val DATAS = Regex("""const datas = "([^"]+)"""")
 
     fun extract(html: String): List<StreamOption> {
         val m = DATAS.find(html) ?: return emptyList()
         val rawJson = try {
-            String(Base64.decode(m.groupValues[1], Base64.DEFAULT), Charsets.ISO_8859_1)
+            String(decodeBase64(m.groupValues[1]), Charsets.ISO_8859_1)
         } catch (e: Exception) {
             return emptyList()
         }
