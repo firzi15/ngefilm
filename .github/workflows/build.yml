@@ -36,7 +36,7 @@ jobs:
         run: gradle assembleRelease --no-daemon --stacktrace
 
       - name: Smoke test (scraper ke situs asli)
-        run: gradle testReleaseUnitTest --no-daemon --stacktrace
+        run: gradle testReleaseUnitTest --rerun-tasks --no-daemon --stacktrace
         continue-on-error: true
 
       - name: Upload APK
