@@ -1,0 +1,43 @@
+name: Build APK
+
+on:
+  push:
+    branches: [ main, master ]
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.7'
+
+      - name: Create signing keystore
+        run: |
+          keytool -genkeypair -v \
+            -keystore app/ngefilm.keystore \
+            -alias ngefilm \
+            -keyalg RSA -keysize 2048 -validity 10000 \
+            -storepass ngefilm -keypass ngefilm \
+            -dname "CN=Ngefilm, OU=Personal, O=Firzi, L=Jakarta, S=DKI, C=ID"
+
+      - name: Build release APK
+        run: gradle assembleRelease --no-daemon --stacktrace
+
+      - name: Upload APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: ngefilm-apk
+          path: app/build/outputs/apk/release/*.apk
+          if-no-files-found: error
