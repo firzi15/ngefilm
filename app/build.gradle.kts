@@ -58,6 +58,12 @@ android {
 
     testOptions {
         unitTests.isReturnDefaultValues = true
+        unitTests.all {
+            it.testLogging {
+                events("passed", "failed")
+                showStandardStreams = true
+            }
+        }
     }
 
     packaging {
