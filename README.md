@@ -3,6 +3,8 @@
 Aplikasi nonton film untuk Android TV — hasil port dari `ngefilm.py`.
 Sumber data: `new39.ngefilm.site`. Player bawaan: **Media3 ExoPlayer**.
 
+**Unduh APK:** https://github.com/firzi15/ngefilm/releases/latest
+
 - Target utama Android TV; di HP tetap bisa dibuka (layout TV, landscape).
 - Tanpa Play Store: APK di-sideload, ditandatangani self-signed.
 - Murni nonton film (tanpa LiveTV/VDR).
