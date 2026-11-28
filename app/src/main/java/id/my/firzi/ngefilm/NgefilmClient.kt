@@ -164,10 +164,17 @@ object NgefilmClient {
         val unpacked = Packer.unpack(html)
             .replace("\\'", "'")
             .replace("\\\"", "\"")
+
+        // 1) playlist .m3u8 biasa
         val re = Regex("""https?://[^\s"'<>]+?\.m3u8[^\s"'<>]*""")
         val found = re.findAll(unpacked).map { it.value }.toList()
         if (found.isNotEmpty()) return found.maxByOrNull { it.length }
 
+        // 2) situs kadang memberi URL master playlist bukan .m3u8 (mis. /master.txt)
+        val alt = Regex("""https?://[^\s"'<>]+/master\.txt(?:\?[^\s"'<>]*)?""")
+        alt.findAll(unpacked).map { it.value }.maxByOrNull { it.length }?.let { return it }
+
+        // 3) format lama: {"file": "..."}
         val fileRe = Regex("""['"]file['"]\s*[:=]\s*['"](https?://[^'"]+)['"]""")
         return fileRe.find(unpacked)?.groupValues?.get(1)
     }
