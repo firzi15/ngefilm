@@ -81,3 +81,5 @@ git push -u origin main
 
 Keystore dibuat otomatis di CI (self-signed, password `ngefilm`), jadi APK
 tidak ditandai sebagai aplikasi berbahaya selama sumbernya dikenal.
+
+<!-- deploy test -->
