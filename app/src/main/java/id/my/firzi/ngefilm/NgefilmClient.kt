@@ -54,17 +54,59 @@ object NgefilmClient {
         return Jsoup.parse(html, url)
     }
 
+    /**
+     * Jsoup mengembalikan elemen pertama menurut urutan DOKUMEN, bukan urutan
+     * selector. Kita ingin fallback berurutan (coba selector 1, lalu 2, ...),
+     * jadi daftar dipisah sendiri per koma di level teratas.
+     */
+    private fun splitSelectors(list: String): List<String> {
+        val out = ArrayList<String>()
+        val sb = StringBuilder()
+        var depth = 0
+        var quote: Char? = null
+        for (c in list) {
+            when {
+                quote != null -> {
+                    sb.append(c)
+                    if (c == quote) quote = null
+                }
+                c == '\'' || c == '"' -> {
+                    quote = c
+                    sb.append(c)
+                }
+                c == '[' || c == '(' -> {
+                    depth++
+                    sb.append(c)
+                }
+                c == ']' || c == ')' -> {
+                    depth--
+                    sb.append(c)
+                }
+                c == ',' && depth == 0 -> {
+                    out.add(sb.toString().trim())
+                    sb.clear()
+                }
+                else -> sb.append(c)
+            }
+        }
+        if (sb.isNotBlank()) out.add(sb.toString().trim())
+        return out.filter { it.isNotEmpty() }
+    }
+
+    private fun selectFirstOrdered(root: org.jsoup.nodes.Element, list: String) =
+        splitSelectors(list).firstNotNullOfOrNull { root.selectFirst(it) }
+
     private fun parseItems(doc: Document): List<Movie> {
         val sel = AppConfig.current.selectors
         val out = ArrayList<Movie>()
         for (art in doc.select(sel.item)) {
-            val a = art.selectFirst(sel.itemLink) ?: continue
+            val a = selectFirstOrdered(art, sel.itemLink) ?: continue
             val href = a.absUrl("href").ifEmpty { a.attr("href") }
             if (href.isEmpty()) continue
             val title = (a.attr("title").ifEmpty { a.text() })
                 .replace("Permalink ke:", "").trim()
-            val quality = art.selectFirst(sel.itemQuality)?.text() ?: ""
-            val poster = art.selectFirst(sel.itemPoster)?.attr("src") ?: ""
+            val quality = selectFirstOrdered(art, sel.itemQuality)?.text() ?: ""
+            val poster = selectFirstOrdered(art, sel.itemPoster)?.attr("src") ?: ""
             out.add(Movie(title, href, quality, poster.ifEmpty { null }))
         }
         return out.distinctBy { it.url }
@@ -93,9 +135,9 @@ object NgefilmClient {
     suspend fun movieDetails(movieUrl: String): Movie = withContext(Dispatchers.IO) {
         val sel = AppConfig.current.selectors
         val doc = document(movieUrl)
-        val title = doc.selectFirst(sel.title)?.text()?.trim().orEmpty()
-        val desc = doc.selectFirst(sel.description)?.text()?.trim().orEmpty()
-        val poster = doc.selectFirst(sel.poster)?.attr("src") ?: ""
+        val title = selectFirstOrdered(doc, sel.title)?.text()?.trim().orEmpty()
+        val desc = selectFirstOrdered(doc, sel.description)?.text()?.trim().orEmpty()
+        val poster = selectFirstOrdered(doc, sel.poster)?.attr("src") ?: ""
         val meta = StringBuilder()
         doc.selectFirst("strong:contains(Kualitas)")?.parent()?.text()?.let { meta.append(it) }
         Movie(
@@ -111,9 +153,21 @@ object NgefilmClient {
 
     private suspend fun embedUrl(serverUrl: String): String? = withContext(Dispatchers.IO) {
         val doc = document(serverUrl)
-        doc.selectFirst(AppConfig.current.selectors.iframe)
-            ?.attr("src")
-            ?.takeIf { it.isNotEmpty() }
+        findIframe(doc, AppConfig.current.selectors.iframe)
+    }
+
+    /** Ambil src iframe player, lewati iframe iklan/tag manager. */
+    private fun findIframe(doc: Document, list: String): String? {
+        for (selector in splitSelectors(list)) {
+            for (el in doc.select(selector)) {
+                val src = el.attr("src").trim()
+                if (src.isEmpty()) continue
+                if (src.startsWith("about:")) continue
+                if (src.contains("googletagmanager") || src.contains("gtm.js")) continue
+                return src
+            }
+        }
+        return null
     }
 
     suspend fun probe(server: ServerInfo): ProbeResult = withContext(Dispatchers.IO) {
