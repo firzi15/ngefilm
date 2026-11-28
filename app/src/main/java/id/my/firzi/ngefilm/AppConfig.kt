@@ -101,7 +101,7 @@ data class PlayerConfig(
 data class UpdateConfig(
     val enabled: Boolean = true,
     val manifestUrl: String =
-        "https://raw.githubusercontent.com/firzi15/ngefilm/main/version.json",
+        "https://raw.githubusercontent.com/firzi15/ngefilm/meta/version.json",
 )
 
 data class Config(
