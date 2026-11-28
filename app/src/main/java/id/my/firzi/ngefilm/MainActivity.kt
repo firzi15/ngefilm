@@ -4,7 +4,10 @@ import android.content.Intent
 import android.os.Bundle
 import android.view.KeyEvent
 import android.view.LayoutInflater
+import android.view.View
 import android.view.ViewGroup
+import android.widget.Toast
+import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
 import androidx.lifecycle.lifecycleScope
 import androidx.recyclerview.widget.GridLayoutManager
@@ -18,11 +21,14 @@ class MainActivity : AppCompatActivity() {
 
     private lateinit var binding: ActivityMainBinding
     private val adapter = MovieAdapter { movie -> openDetail(movie) }
+    private var updateShown = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         binding = ActivityMainBinding.inflate(layoutInflater)
         setContentView(binding.root)
+
+        AppConfig.init(this)
 
         binding.grid.layoutManager = GridLayoutManager(this, spanCount())
         binding.grid.adapter = adapter
@@ -35,7 +41,91 @@ class MainActivity : AppCompatActivity() {
             } else false
         }
 
-        loadRecommendations()
+        // Tekan lama label kanan (atau tombol MENU) = ambil ulang config dari GitHub.
+        binding.sectionLabel.setOnLongClickListener { refreshConfig(true); true }
+        binding.sectionLabel.isFocusable = true
+
+        start()
+    }
+
+    private fun start() {
+        showLoading(true)
+        lifecycleScope.launch {
+            runCatching { AppConfig.refresh(this@MainActivity) }
+            showNotice()
+            loadRecommendations()
+            checkUpdate()
+        }
+    }
+
+    private fun showNotice() {
+        val notice = AppConfig.current.notice.trim()
+        binding.notice.text = notice
+        binding.notice.visibility = if (notice.isEmpty()) View.GONE else View.VISIBLE
+    }
+
+    private fun refreshConfig(manual: Boolean) {
+        if (manual) Toast.makeText(this, "Menyegarkan konfigurasi...", Toast.LENGTH_SHORT).show()
+        lifecycleScope.launch {
+            val changed = runCatching { AppConfig.refresh(this@MainActivity) }.getOrDefault(false)
+            showNotice()
+            if (manual) {
+                val msg = when {
+                    AppConfig.lastError != null -> "Gagal ambil config: ${AppConfig.lastError}"
+                    changed -> "Config diperbarui (v${AppConfig.current.version})"
+                    else -> "Config sudah terbaru (v${AppConfig.current.version})"
+                }
+                Toast.makeText(this@MainActivity, msg, Toast.LENGTH_LONG).show()
+            }
+            if (changed) loadRecommendations()
+        }
+    }
+
+    private fun checkUpdate() {
+        if (updateShown) return
+        lifecycleScope.launch {
+            val info = runCatching { Updater.check(this@MainActivity) }.getOrNull() ?: return@launch
+            updateShown = true
+            AlertDialog.Builder(this@MainActivity)
+                .setTitle("Update tersedia: v${info.versionName}")
+                .setMessage(
+                    (info.notes.ifEmpty { "Versi baru sudah siap dipasang." }) +
+                        "\n\nTidak perlu cabut APK manual - langsung dipasang dari aplikasi."
+                )
+                .setPositiveButton("Pasang") { _, _ -> installUpdate(info) }
+                .setNeutralButton("Nanti") { _, _ -> }
+                .setNegativeButton("Lewati versi ini") { _, _ ->
+                    Updater.skip(this@MainActivity, info.versionCode)
+                }
+                .show()
+        }
+    }
+
+    private fun installUpdate(info: UpdateInfo) {
+        val toast = Toast.makeText(this, "Mengunduh update...", Toast.LENGTH_LONG)
+        toast.show()
+        lifecycleScope.launch {
+            runCatching { Updater.download(this@MainActivity, info) }
+                .onSuccess { apk ->
+                    Toast.makeText(this@MainActivity, "Membuka pemasang...", Toast.LENGTH_SHORT)
+                        .show()
+                    runCatching { startActivity(Updater.installIntent(this@MainActivity, apk)) }
+                        .onFailure {
+                            Toast.makeText(
+                                this@MainActivity,
+                                "Izinkan 'Instal aplikasi tidak dikenal' untuk Ngefilm",
+                                Toast.LENGTH_LONG
+                            ).show()
+                        }
+                }
+                .onFailure {
+                    Toast.makeText(
+                        this@MainActivity,
+                        "Gagal unduh update: ${it.message}",
+                        Toast.LENGTH_LONG
+                    ).show()
+                }
+        }
     }
 
     private fun spanCount(): Int {
@@ -93,19 +183,27 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun showLoading(show: Boolean) {
-        binding.progress.visibility = if (show) android.view.View.VISIBLE else android.view.View.GONE
-        if (show) binding.status.visibility = android.view.View.GONE
+        binding.progress.visibility = if (show) View.VISIBLE else View.GONE
+        if (show) binding.status.visibility = View.GONE
     }
 
     private fun showStatus(text: String) {
         binding.status.text = text
-        binding.status.visibility = android.view.View.VISIBLE
-        binding.grid.visibility = android.view.View.GONE
+        binding.status.visibility = View.VISIBLE
+        binding.grid.visibility = View.GONE
     }
 
     override fun onResume() {
         super.onResume()
-        if (adapter.itemCount > 0) binding.grid.visibility = android.view.View.VISIBLE
+        if (adapter.itemCount > 0) binding.grid.visibility = View.VISIBLE
+    }
+
+    override fun onKeyDown(keyCode: Int, event: KeyEvent?): Boolean {
+        if (keyCode == KeyEvent.KEYCODE_MENU) {
+            refreshConfig(true)
+            return true
+        }
+        return super.onKeyDown(keyCode, event)
     }
 }
 
@@ -140,9 +238,9 @@ class MovieAdapter(
         }
         if (m.quality.isNotEmpty()) {
             holder.binding.quality.text = m.quality
-            holder.binding.quality.visibility = android.view.View.VISIBLE
+            holder.binding.quality.visibility = View.VISIBLE
         } else {
-            holder.binding.quality.visibility = android.view.View.GONE
+            holder.binding.quality.visibility = View.GONE
         }
         holder.binding.root.setOnClickListener { onClick(m) }
     }

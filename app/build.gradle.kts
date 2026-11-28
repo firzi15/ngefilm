@@ -11,8 +11,8 @@ android {
         applicationId = "id.my.firzi.ngefilm"
         minSdk = 24
         targetSdk = 34
-        versionCode = 1
-        versionName = "1.0"
+        versionCode = (project.findProperty("ngefilmVersionCode") as String?)?.toInt() ?: 1
+        versionName = (project.findProperty("ngefilmVersionName") as String?) ?: "1.0"
     }
 
     val keystore = file("ngefilm.keystore")
@@ -54,6 +54,7 @@ android {
 
     buildFeatures {
         viewBinding = true
+        buildConfig = true
     }
 
     testOptions {

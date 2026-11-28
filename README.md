@@ -15,6 +15,38 @@ Sumber data: `new39.ngefilm.site`. Player bawaan: **Media3 ExoPlayer**.
 2. Pilih film → semua server **dites otomatis**, ditandai `[ONLINE]` / `[OFFLINE]`.
 3. Pilih kualitas (480p/720p/1080p) → diputar di player bawaan aplikasi.
 
+## Update tanpa reinstall
+
+Ada dua lapis, jadi perubahan tidak perlu mencabut & memasang APK manual:
+
+**1. Remote config (tanpa APK baru sama sekali)**
+
+`config/ngefilm.json` di repo dibaca setiap aplikasi dibuka:
+
+| Kunci | Guna |
+|---|---|
+| `baseUrl` | alamat situs (kalau domain `new39` mati, ganti di sini) |
+| `userAgent`, `connectTimeout`, `readTimeout` | header & timeout scraper |
+| `searchUrl` | pola URL pencarian (`{base}`, `{query}`) |
+| `selectors.*` | selector CSS tiap bagian halaman (`item`, `tabs`, `iframe`, dll) |
+| `recommendationLimit` | jumlah kartu di beranda |
+| `player.userAgent`, `player.headers` | header saat memutar stream |
+| `notice` | teks pengumuman di beranda |
+| `update.enabled`, `update.manifestUrl` | kontrol auto-update |
+
+Alur: edit `config/ngefilm.json` di GitHub → buka aplikasi (atau tekan lama label kanan / tombol MENU) → berubah. Hasil unduhan di-cache, jadi kalau internet mati aplikasi tetap pakai config terakhir.
+
+**2. Auto-update APK (kalau kode/UI yang berubah)**
+
+Setiap push ke `main`:
+1. GitHub Actions membangun APK dengan keystore tetap (secret `KEYSTORE_B64`).
+2. APK diunggah ke rilis `latest`.
+3. `version.json` diperbarui (versionCode + url APK).
+
+Aplikasi memeriksa `version.json` saat dibuka; kalau ada versi lebih baru muncul dialog **Pasang / Nanti / Lewati versi ini**. Pilih Pasang → APK diunduh → dialog pemasangan Android muncul. Tanpa adb, tanpa flashdisk.
+
+> Keystore harus sama antar build. Kalau berubah, Android menolak update (`INSTALL_FAILED_UPDATE_INCOMPATIBLE`). Keystore tersimpan di `app/ngefilm.keystore` (gitignored) dan sebagai secret repo.
+
 ## Struktur
 
 ```

@@ -6,26 +6,40 @@ import okhttp3.OkHttpClient
 import okhttp3.Request
 import org.jsoup.Jsoup
 import org.jsoup.nodes.Document
+import java.net.URLEncoder
 import java.util.concurrent.TimeUnit
 
+/**
+ * Scraper ngefilm. Semua alamat & selector diambil dari [AppConfig] supaya
+ * bisa diperbarui tanpa membangun ulang APK.
+ */
 object NgefilmClient {
 
-    const val BASE = "https://new39.ngefilm.site/"
+    @Volatile
+    var http: OkHttpClient = buildClient(20, 30)
+        private set
 
-    private const val UA =
-        "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 " +
-            "(KHTML, like Gecko) Chrome/124.0 Safari/537.36"
+    private fun buildClient(connect: Int, read: Int): OkHttpClient =
+        OkHttpClient.Builder()
+            .connectTimeout(connect.toLong(), TimeUnit.SECONDS)
+            .readTimeout(read.toLong(), TimeUnit.SECONDS)
+            .followRedirects(true)
+            .build()
 
-    val http: OkHttpClient = OkHttpClient.Builder()
-        .connectTimeout(20, TimeUnit.SECONDS)
-        .readTimeout(30, TimeUnit.SECONDS)
-        .followRedirects(true)
-        .build()
+    /** Dipanggil setiap config berubah (init / refresh). */
+    fun applyConfig() {
+        val c = AppConfig.current
+        http = buildClient(c.connectTimeout, c.readTimeout)
+    }
+
+    val BASE: String get() = AppConfig.current.baseUrl
+
+    private val ua: String get() = AppConfig.current.userAgent
 
     suspend fun get(url: String, referer: String = BASE): String = withContext(Dispatchers.IO) {
         val req = Request.Builder()
             .url(url)
-            .header("User-Agent", UA)
+            .header("User-Agent", ua)
             .header("Referer", referer)
             .header("Accept", "*/*")
             .build()
@@ -41,46 +55,47 @@ object NgefilmClient {
     }
 
     private fun parseItems(doc: Document): List<Movie> {
+        val sel = AppConfig.current.selectors
         val out = ArrayList<Movie>()
-        for (art in doc.select("article.item")) {
-            val a = art.selectFirst("h2.entry-title a")
-                ?: art.selectFirst("a[title^=Permalink ke:]")
-                ?: continue
+        for (art in doc.select(sel.item)) {
+            val a = art.selectFirst(sel.itemLink) ?: continue
             val href = a.absUrl("href").ifEmpty { a.attr("href") }
             if (href.isEmpty()) continue
             val title = (a.attr("title").ifEmpty { a.text() })
                 .replace("Permalink ke:", "").trim()
-            val quality = art.selectFirst(".gmr-quality-item a")?.text() ?: ""
-            val poster = art.selectFirst("img.wp-post-image")?.attr("src") ?: ""
+            val quality = art.selectFirst(sel.itemQuality)?.text() ?: ""
+            val poster = art.selectFirst(sel.itemPoster)?.attr("src") ?: ""
             out.add(Movie(title, href, quality, poster.ifEmpty { null }))
         }
         return out.distinctBy { it.url }
     }
 
-    suspend fun recommendations(limit: Int = 18): List<Movie> = withContext(Dispatchers.IO) {
-        parseItems(document(BASE)).take(limit)
+    suspend fun recommendations(limit: Int = -1): List<Movie> = withContext(Dispatchers.IO) {
+        val max = if (limit > 0) limit else AppConfig.current.recommendationLimit
+        parseItems(document(BASE)).take(max)
     }
 
     suspend fun search(query: String): List<Movie> = withContext(Dispatchers.IO) {
-        val url = "$BASE?s=${java.net.URLEncoder.encode(query, "UTF-8")}" +
-            "&searvanced&post_type=movies"
+        val url = AppConfig.current.searchUrl
+            .replace("{base}", BASE)
+            .replace("{query}", URLEncoder.encode(query, "UTF-8"))
         parseItems(document(url))
     }
 
     suspend fun servers(movieUrl: String): List<ServerInfo> = withContext(Dispatchers.IO) {
         val doc = document(movieUrl)
-        doc.select("ul.muvipro-player-tabs li a").mapNotNull { a ->
+        doc.select(AppConfig.current.selectors.tabs).mapNotNull { a ->
             val href = a.absUrl("href").ifEmpty { a.attr("href") }
             if (href.isEmpty()) null else ServerInfo(a.text().trim(), href)
         }
     }
 
     suspend fun movieDetails(movieUrl: String): Movie = withContext(Dispatchers.IO) {
+        val sel = AppConfig.current.selectors
         val doc = document(movieUrl)
-        val title = doc.selectFirst("h1.entry-title")?.text()?.trim().orEmpty()
-        val desc = doc.selectFirst("div[itemprop=description]")?.text()?.trim().orEmpty()
-        val poster = doc.selectFirst("figure img.wp-post-image")?.attr("src")
-            ?: doc.selectFirst("img.wp-post-image")?.attr("src") ?: ""
+        val title = doc.selectFirst(sel.title)?.text()?.trim().orEmpty()
+        val desc = doc.selectFirst(sel.description)?.text()?.trim().orEmpty()
+        val poster = doc.selectFirst(sel.poster)?.attr("src") ?: ""
         val meta = StringBuilder()
         doc.selectFirst("strong:contains(Kualitas)")?.parent()?.text()?.let { meta.append(it) }
         Movie(
@@ -96,10 +111,9 @@ object NgefilmClient {
 
     private suspend fun embedUrl(serverUrl: String): String? = withContext(Dispatchers.IO) {
         val doc = document(serverUrl)
-        val iframe = doc.selectFirst(".gmr-embed-responsive iframe")
-            ?: doc.selectFirst("div[id^=player-] iframe")
-            ?: doc.selectFirst("iframe")
-        iframe?.attr("src")?.takeIf { it.isNotEmpty() }
+        doc.selectFirst(AppConfig.current.selectors.iframe)
+            ?.attr("src")
+            ?.takeIf { it.isNotEmpty() }
     }
 
     suspend fun probe(server: ServerInfo): ProbeResult = withContext(Dispatchers.IO) {
@@ -124,7 +138,7 @@ object NgefilmClient {
             val first = options.first()
             val req = Request.Builder()
                 .url(first.url)
-                .header("User-Agent", UA)
+                .header("User-Agent", ua)
                 .header("Referer", origin)
                 .header("Range", "bytes=0-1")
                 .build()

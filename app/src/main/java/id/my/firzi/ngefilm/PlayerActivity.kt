@@ -46,18 +46,18 @@ class PlayerActivity : AppCompatActivity() {
     }
 
     private fun play(url: String, embed: String, type: String) {
+        val cfg = AppConfig.current
         val referer = Regex("^(https?://[^/]+/)").find(embed)?.groupValues?.get(1)
             ?: NgefilmClient.BASE
 
+        val headers = LinkedHashMap<String, String>()
+        headers["User-Agent"] = cfg.player.userAgent
+        headers["Referer"] = referer
+        headers["Origin"] = referer.trimEnd('/')
+        headers.putAll(cfg.player.headers)   // override dari config bila ada
+
         val httpFactory = OkHttpDataSource.Factory(NgefilmClient.http)
-            .setDefaultRequestProperties(
-                mapOf(
-                    "User-Agent" to "Mozilla/5.0 (Linux; Android 12) AppleWebKit/537.36 " +
-                        "(KHTML, like Gecko) Chrome/124.0 Safari/537.36",
-                    "Referer" to referer,
-                    "Origin" to referer.trimEnd('/'),
-                )
-            )
+            .setDefaultRequestProperties(headers)
 
         val isHls = type == "hls" || url.contains(".m3u8", ignoreCase = true)
 

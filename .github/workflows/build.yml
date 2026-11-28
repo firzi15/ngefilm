@@ -3,14 +3,27 @@ name: Build APK
 on:
   push:
     branches: [ main, master ]
+    paths-ignore:
+      - 'version.json'
+      - '**.md'
   workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
   build:
     runs-on: ubuntu-latest
+    if: "!contains(github.event.head_commit.message, '[skip ci]')"
 
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
 
       - name: Set up JDK 17
         uses: actions/setup-java@v4
@@ -23,25 +36,94 @@ jobs:
         with:
           gradle-version: '8.7'
 
-      - name: Create signing keystore
+      # Keystore tetap dari secret: tanda tangan harus sama antar versi,
+      # kalau berubah Android menolak memasang update di atas app lama.
+      - name: Siapkan keystore
+        env:
+          KEYSTORE_B64: ${{ secrets.KEYSTORE_B64 }}
         run: |
-          keytool -genkeypair -v \
-            -keystore app/ngefilm.keystore \
-            -alias ngefilm \
-            -keyalg RSA -keysize 2048 -validity 10000 \
-            -storepass ngefilm -keypass ngefilm \
-            -dname "CN=Ngefilm, OU=Personal, O=Firzi, L=Jakarta, S=DKI, C=ID"
+          if [ -n "$KEYSTORE_B64" ]; then
+            echo "$KEYSTORE_B64" | base64 -d > app/ngefilm.keystore
+            echo "pakai keystore dari secret"
+          else
+            keytool -genkeypair -v -keystore app/ngefilm.keystore -alias ngefilm \
+              -keyalg RSA -keysize 2048 -validity 10000 \
+              -storepass ngefilm -keypass ngefilm \
+              -dname "CN=Ngefilm, OU=Personal, O=Firzi, L=Jakarta, S=DKI, C=ID"
+            echo "::warning::KESTORE_B64 belum diset - APK tidak bisa update di atas versi lama"
+          fi
+
+      - name: Tentukan versi
+        id: ver
+        run: |
+          CODE=$(( 100 + GITHUB_RUN_NUMBER ))
+          NAME="1.0.${GITHUB_RUN_NUMBER}"
+          echo "code=$CODE" >> $GITHUB_OUTPUT
+          echo "name=$NAME" >> $GITHUB_OUTPUT
 
       - name: Build release APK
-        run: gradle assembleRelease --no-daemon --stacktrace
+        env:
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+        run: |
+          gradle assembleRelease --no-daemon --stacktrace \
+            -PngefilmVersionCode=${{ steps.ver.outputs.code }} \
+            -PngefilmVersionName=${{ steps.ver.outputs.name }}
 
       - name: Smoke test (scraper ke situs asli)
         run: gradle testReleaseUnitTest --rerun-tasks --no-daemon --stacktrace
         continue-on-error: true
 
-      - name: Upload APK
+      - name: Rename APK
+        run: |
+          mkdir -p dist
+          cp app/build/outputs/apk/release/*.apk dist/ngefilm.apk
+          cp dist/ngefilm.apk "dist/Ngefilm-${{ steps.ver.outputs.name }}-tv.apk"
+          ls -lh dist
+
+      - name: Upload artifact
         uses: actions/upload-artifact@v4
         with:
           name: ngefilm-apk
-          path: app/build/outputs/apk/release/*.apk
+          path: dist/*.apk
           if-no-files-found: error
+
+      # Rilis "latest" dipakai oleh auto-update di dalam aplikasi.
+      - name: Publikasikan rilis
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          MSG: ${{ github.event.head_commit.message }}
+        run: |
+          gh release view latest >/dev/null 2>&1 || \
+            gh release create latest --title "Ngefilm (build terbaru)" \
+              --notes "Build otomatis dari branch main. Auto-update di aplikasi mengambil APK dari sini."
+          gh release upload latest dist/ngefilm.apk --clobber
+          gh release edit latest \
+            --title "Ngefilm v${{ steps.ver.outputs.name }}" \
+            --notes "Versi ${{ steps.ver.outputs.name }} (versionCode ${{ steps.ver.outputs.code }}). ${MSG}" >/dev/null
+
+      - name: Tulis version.json
+        env:
+          CODE: ${{ steps.ver.outputs.code }}
+          NAME: ${{ steps.ver.outputs.name }}
+          REPO: ${{ github.repository }}
+        run: |
+          BASE="https://github.com/${REPO}/releases/download/latest/ngefilm.apk"
+          cat > version.json <<EOF
+          {
+            "versionCode": ${CODE},
+            "versionName": "${NAME}",
+            "apk": "${BASE}",
+            "notes": "Perubahan terbaru dari branch main."
+          }
+          EOF
+          git config user.name "ngefilm-bot"
+          git config user.email "bot@users.noreply.github.com"
+          git add version.json
+          if git diff --cached --quiet; then
+            echo "version.json tidak berubah"
+          else
+            git commit -m "version.json: ${NAME} [skip ci]"
+            git push
+          fi

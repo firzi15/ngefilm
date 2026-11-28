@@ -1,0 +1,29 @@
+{
+  "version": 2,
+  "baseUrl": "https://new39.ngefilm.site/",
+  "userAgent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Safari/537.36",
+  "connectTimeout": 20,
+  "readTimeout": 30,
+  "searchUrl": "{base}?s={query}&search=advanced&post_type=movies",
+  "recommendationLimit": 18,
+  "selectors": {
+    "item": "article.item",
+    "itemLink": "h2.entry-title a, a[title^=Permalink ke:]",
+    "itemQuality": ".gmr-quality-item a",
+    "itemPoster": "img.wp-post-image",
+    "tabs": "ul.muvipro-player-tabs li a",
+    "title": "h1.entry-title",
+    "description": "div[itemprop=description]",
+    "poster": "figure img.wp-post-image, img.wp-post-image",
+    "iframe": ".gmr-embed-responsive iframe, div[id^=player-] iframe, iframe"
+  },
+  "player": {
+    "userAgent": "Mozilla/5.0 (Linux; Android 12) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Safari/537.36",
+    "headers": {}
+  },
+  "update": {
+    "enabled": true,
+    "manifestUrl": "https://raw.githubusercontent.com/firzi15/ngefilm/main/version.json"
+  },
+  "notice": ""
+}
